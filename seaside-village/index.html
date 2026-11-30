@@ -852,8 +852,11 @@ function reefSpot(k){const ok=critOk(k);for(let n=0;n<2000;n++){const x=2+(Math.
 const inPond=(tx,ty)=>POND&&((tx-POND.cx)/POND.rx)**2+((ty-POND.cy)/POND.ry)**2<1;
 const inLagoon=(tx,ty)=>LAGOON&&((tx-LAGOON.cx)/LAGOON.rx)**2+((ty-LAGOON.cy)/LAGOON.ry)**2<1;
 // all the land something can walk to from where it is (drawbridges stay up, so it can't get past them)
-function sideOf(e){const t=tileOf(e),seen=new Uint8Array(W*H);if(!walkable(t.x,t.y))return null;const q=[t.y*W+t.x];seen[q[0]]=1;
-  for(let h=0;h<q.length;h++){const j=q[h],x=j%W,y=j/W|0;for(const[nx,ny]of[[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){const n=ny*W+nx;if(inMap(nx,ny)&&!seen[n]&&walkable(nx,ny)){seen[n]=1;q.push(n)}}}return seen}
+function sideOf(e,wk=walkable){const t=tileOf(e),seen=new Uint8Array(W*H);if(!wk(t.x,t.y))return null;const q=[t.y*W+t.x];seen[q[0]]=1;
+  for(let h=0;h<q.length;h++){const j=q[h],x=j%W,y=j/W|0;for(const[nx,ny]of[[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){const n=ny*W+nx;if(inMap(nx,ny)&&!seen[n]&&wk(nx,ny)){seen[n]=1;q.push(n)}}}return seen}
+// the land a terror bird can reach (over fences and gates, never through hedges); the wild side starts at the beach where you land
+function birdTile(x,y){return terrorOk(x*T+16,y*T+20)}
+function wildSide(){return sideOf({x:SPAWN.x*T+16,y:SPAWN.y*T+20},birdTile)}
 function scorpSpot(side){
   for(let k=0;k<300;k++){const x=2+(Math.random()*(W-4)|0),y=2+(Math.random()*(H-4)|0);
     if(walkable(x,y)&&(!side||side[y*W+x])&&!objAt(y*W+x)&&Math.hypot(x-SPAWN.x,y-SPAWN.y)>11)return{x:x*T+16,y:y*T+20}}
@@ -1281,7 +1284,8 @@ function spawnCritters(){
   if(curKind!=='dino')kinds.push(...(curKind==='volcano'?['moa','moa']:['terror','terror','moa','moa'])); // terror birds and moas live on every island now
   const nightOnly=curKind==='dino'||curKind==='volcano'?['terror','terror','terror','terror']:curKind==='ice'?['bear','bear','bear','frost','terror']:curKind==='haunted'?['ghostbird','ghostbird','ghostbird','terror']:['terror','terror'];kinds.push(...nightOnly); // these only come out at night
   if(!DEN)for(let k=kinds.length-1;k>=0;k--)if(SNATCH(kinds[k]))kinds.splice(k,1);
-  critters=kinds.map((kind,i)=>({kind,night:i>=kinds.length-nightOnly.length?1:0,gone:0,fly:0,loot:null,hide:0,...(kind==='clown'||kind==='octo'||kind==='shark'?reefSpot(kind):kind==='seaturtle'&&REEF?reefSpot('clown'):SNATCH(kind)&&DEN?{x:DEN.x*T+16,y:(DEN.y+2)*T+20}:kind==='koi'?pondSpot():kind==='dolphin'?lagoonSpot():kind==='crab'?sandSpot():scorpSpot()),wa:Math.random()*6,wt:0,dir:1,walk:0,happy:0,calm:0,still:false}));
+  const wild=wildSide(); // so terror birds never start out inside a hedged yard
+  critters=kinds.map((kind,i)=>({kind,night:i>=kinds.length-nightOnly.length?1:0,gone:0,fly:0,loot:null,hide:0,...(kind==='clown'||kind==='octo'||kind==='shark'?reefSpot(kind):kind==='seaturtle'&&REEF?reefSpot('clown'):SNATCH(kind)&&DEN?{x:DEN.x*T+16,y:(DEN.y+2)*T+20}:kind==='koi'?pondSpot():kind==='dolphin'?lagoonSpot():kind==='crab'?sandSpot():HUNT[kind]||kind==='chick'?scorpSpot(wild):scorpSpot()),wa:Math.random()*6,wt:0,dir:1,walk:0,happy:0,calm:0,still:false}));
 }
 const onIce=e=>{const t=tileOf(e);return inMap(t.x,t.y)&&ter[t.y*W+t.x]===ICE};
 const noIce=(x,y)=>walkable(x,y)&&ter[y*W+x]!==ICE;
@@ -1308,8 +1312,8 @@ function critterUpdate(dt){
   for(const cr of critters){
     if(cr.night){ // night-time terror birds: gone by day, out in the dark (somewhere away from you)
       if(!bedtime()){cr.gone=1;cr.chase=0;cr.prey=null;cr.path=[];continue}
-      if(cr.gone){cr.gone=0;const sd=sideOf(cr);for(let k=0;k<20;k++){Object.assign(cr,scorpSpot(sd));if(Math.hypot(cr.x-player.x,cr.y-player.y)>T*10)break}}}
-    if(cr.hide>0){if((cr.hide-=dt)<=0)Object.assign(cr,SNATCH(cr.kind)&&denOf(cr)?denHome(cr):scorpSpot(HUNT[cr.kind]?sideOf(cr):null),{loot:null});continue}
+      if(cr.gone){cr.gone=0;const sd=sideOf(cr,birdTile)||wildSide();for(let k=0;k<20;k++){Object.assign(cr,scorpSpot(sd));if(Math.hypot(cr.x-player.x,cr.y-player.y)>T*10)break}}}
+    if(cr.hide>0){if((cr.hide-=dt)<=0)Object.assign(cr,SNATCH(cr.kind)&&denOf(cr)?denHome(cr):scorpSpot(HUNT[cr.kind]?sideOf(cr,birdTile)||wildSide():null),{loot:null});continue}
     cr.happy=Math.max(0,cr.happy-dt);cr.calm=Math.max(0,cr.calm-dt);if(cr.ink>0)cr.ink-=dt;
     if(cr.guard){guardStep(cr,dt);continue}
     if(SNATCH(cr.kind)){sandStep(cr,dt);continue}
