@@ -1356,8 +1356,11 @@ function critterUpdate(dt){
     if(!moved)cr.wa=Math.random()*Math.PI*2;if(mx)cr.dir=mx<0?-1:1;cr.walk+=dt*10;
   }
 }
-// terror birds hop right over fences and gates (but not hedges)
-function terrorOk(x,y){const tx=Math.floor(x/T),ty=Math.floor(y/T);if(!inMap(tx,ty))return false;const o=objAt(ty*W+tx);if(o&&o.t==='hedgegate')return false;return o&&(o.t==='fence'||o.t==='gate')?true:walkable(tx,ty)}
+// terror birds hop right over fences and gates (but not hedges, or a gate set in a hedge)
+const isHedge=(x,y)=>{const n=inMap(x,y)&&objAt(y*W+x);return!!n&&(n.t==='hedge'||n.t==='hedgegate')};
+function terrorOk(x,y){const tx=Math.floor(x/T),ty=Math.floor(y/T);if(!inMap(tx,ty))return false;const o=objAt(ty*W+tx);if(o&&o.t==='hedgegate')return false;
+  if(o&&o.t==='gate'&&(isHedge(tx-1,ty)||isHedge(tx+1,ty)||isHedge(tx,ty-1)||isHedge(tx,ty+1)))return false;
+  return o&&(o.t==='fence'||o.t==='gate')?true:walkable(tx,ty)}
 // a terror bird runs around trees and rocks to get to e (you, or a villager)
 function chaseStep(cr,e,speed,dt){
   if((cr.repath=(cr.repath||0)-dt)<=0){cr.repath=.35;const ct=tileOf(cr),pt=tileOf(e),r=findPath(ct.x,ct.y,(x,y)=>x===pt.x&&y===pt.y,null,(x,y)=>critOk(cr.kind)(x*T+16,y*T+20));cr.path=r?r.path:[]}
