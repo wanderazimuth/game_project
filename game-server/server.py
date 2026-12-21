@@ -44,6 +44,7 @@ GAMES = {
     "zombie-apocalypse": ("zombie-apocalypse", "Zombie Apocalypse", "Zombies invade the town! Shoot them, grab coins and buy better guns at the shop."),
     "seaside-village": ("seaside-village", "Seaside Village", "Shipwrecked on an island! Grow crops, ship them for coins and build a seaside village."),
     "star-colony": ("star-colony", "Star Colony", "Launch fleets from your home world and colonize the galaxy — vs AI or up to 8 players on the LAN"),
+    "party": ("party", "Party Pack", "Game night on the TV: everyone plays from their phone — trivia, fibs, drawing, face-offs and Yeti in the Family"),
 }
 
 # What makes the arcade an installable app: url_path -> (file in app/, content type).
@@ -86,7 +87,7 @@ def game_files():
 TWO_PLAYER_GAMES = {"brick-runner", "magma-runner", "fish-off", "td"}
 
 # Games with no high scores; the landing page and All Scores page leave them out.
-UNSCORED_GAMES = {"dream-house", "seaside-village"}
+UNSCORED_GAMES = {"dream-house", "seaside-village", "party"}
 
 # ── Score management ──────────────────────────────────────────────────────────
 SCORES_FILE = os.path.join(DATA_DIR, "scores.json")
@@ -178,6 +179,44 @@ def add_visit(house_id, name, look):
 def get_visits(house_id):
     with HOUSES_LOCK:
         return _load_houses().get(house_id, {}).get("visits", [])
+
+# ── Party Pack: the family's own trivia questions, written ahead of game night ─
+PARTY_FILE = os.path.join(DATA_DIR, "party.json")
+PARTY_DATA_LOCK = threading.Lock()
+PARTY_MAX_BYTES = 200_000
+
+def get_party_questions():
+    with PARTY_DATA_LOCK:
+        try:
+            with open(PARTY_FILE) as f:
+                return json.load(f).get("questions", [])
+        except (FileNotFoundError, json.JSONDecodeError):
+            return []
+
+def save_party_questions(questions):
+    clean = []
+    for q in questions[:500]:
+        text, answer = str(q.get("q", "")).strip()[:200], str(q.get("a", "")).strip()[:60]
+        if text and answer:
+            wrong = [str(w).strip()[:60] for w in q.get("w", [])[:3] if str(w).strip()]
+            clean.append({"q": text, "a": answer, "w": wrong})
+    with PARTY_DATA_LOCK:
+        tmp = PARTY_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"questions": clean}, f)
+        os.replace(tmp, PARTY_FILE)
+    return clean
+
+def lan_ip():
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return socket.gethostbyname(socket.gethostname())
 
 LANDING_PAGE_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
@@ -480,10 +519,10 @@ CODE_PATH = re.compile(r"^/ws/(castle-siege|zombie-apocalypse|seaside-village)/(
 # The host's browser runs the game. Guests' messages go to the host (tagged with their
 # seat), and the host's go to every guest, or to one when they carry "to": seat.
 # GET /rooms/<game> lists the open rooms so guests on the LAN can tap one to join.
-PARTY_SEATS = 8
+PARTY_SEATS = {"star-colony": 8, "party": 17}   # seats per room, the host's included
 PARTY_ROOMS = {}   # "game/code" -> room dict
 PARTY_LOCK = threading.Lock()
-PARTY_PATH = re.compile(r"^/ws/(star-colony)/(\d{3})(\?host=1)?$")
+PARTY_PATH = re.compile(r"^/ws/(star-colony|party)/(\d{3})(\?host=1)?$")
 
 
 class ArcadeHandler(http.server.SimpleHTTPRequestHandler):
@@ -526,6 +565,13 @@ class ArcadeHandler(http.server.SimpleHTTPRequestHandler):
                 rooms = [{"code": k.split("/")[1], "name": r["name"], "players": r["players"], "started": r["started"]}
                          for k, r in PARTY_ROOMS.items() if k.startswith(game + "/") and r["host"]]
             self.send_json(rooms)
+            return
+
+        if self.path == "/party-data/questions":
+            self.send_json(get_party_questions())
+            return
+        if self.path == "/party-data/lan":   # a short address for guests to type, shown on the TV
+            self.send_json({"url": f"http://{lan_ip()}:{PORT}/party/"})
             return
 
         # All-scores page
@@ -584,6 +630,19 @@ class ArcadeHandler(http.server.SimpleHTTPRequestHandler):
         super().do_GET()
 
     def do_POST(self):
+        if self.path == "/party-data/questions":
+            length = int(self.headers.get("Content-Length", 0))
+            if length > PARTY_MAX_BYTES:
+                self.send_error(413)
+                return
+            try:
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, list):
+                    raise TypeError
+                self.send_json(save_party_questions([q for q in body if isinstance(q, dict)]))
+            except (ValueError, TypeError, AttributeError):
+                self.send_error(400)
+            return
         if self.path.startswith("/scores/"):
             game = self.path[8:].strip("/")
             length = int(self.headers.get("Content-Length", 0))
@@ -970,7 +1029,7 @@ class ArcadeHandler(http.server.SimpleHTTPRequestHandler):
             elif room["started"]:
                 reject = "started"
             else:
-                free = [s for s in range(1, PARTY_SEATS) if s not in room["guests"]]
+                free = [s for s in range(1, PARTY_SEATS[game]) if s not in room["guests"]]
                 if free:
                     seat = free[0]
                     room["guests"][seat] = me
