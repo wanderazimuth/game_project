@@ -783,8 +783,8 @@ async function yeti(ps, g) {
   }
   const humansWin = ending === 'humans';
   humansWin ? sfx.fanfare() : sfx.boo();
-  const why = { humans: caught ? `The yetis guessed ${caught.name}, but the Tracker was ${tracker.name}!` : 'Three jobs done. The lodge is warm, the feast is ready.',
-    caught: `The yetis found the Tracker (${tracker.name}) and steal the win!`, wrecked: 'Three jobs wrecked. The lodge is a frozen mess.', storm: 'Five crews turned down in a row. The storm buries the lodge.' }[ending];
+  const why = { humans: caught && tracker ? `The yetis guessed ${caught.name}, but the Tracker was ${tracker.name}!` : 'Three jobs done. The lodge is warm, the feast is ready.',
+    caught: `The yetis found the Tracker (${tracker && tracker.name}) and steal the win!`, wrecked: 'Three jobs wrecked. The lodge is a frozen mess.', storm: 'Five crews turned down in a row. The storm buries the lodge.' }[ending];
   ps.forEach((p) => setScreen(p, { kind: 'wait', emoji: humansWin !== isY(p) ? '🏆' : '😩', title: humansWin !== isY(p) ? 'You win!' : 'You lose', text: why }));
   tv(`<div class="finale yetiEnd ${humansWin ? '' : 'cold'}">${humansWin ? confetti() : '<div class="snow"></div>'}<div class="crown">${humansWin ? '🏡' : '👣'}</div>
     <h1>${humansWin ? 'The humans win!' : 'The yetis win!'}</h1><p>${esc(why)}</p>
